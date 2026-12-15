@@ -19,7 +19,10 @@
   section { padding: 8px 16px 24px; display: none; }
   section.active { display: block; }
   label { display: block; margin: 12px 0 6px; font-size: 14px; color: #c7d3e4; }
-  input[type=text] { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #2b3648; background: #0c1119; color: #fff; font-size: 16px; }
+  input[type=text], textarea { width: 100%; padding: 14px; border-radius: 12px; border: 1px solid #2b3648; background: #0c1119; color: #fff; font-size: 16px; font-family: inherit; }
+  textarea { min-height: 64px; resize: vertical; }
+  .roadbox { display: none; margin-top: 10px; background: #182130; border: 1px solid #2b3648; border-radius: 12px; padding: 14px; font-size: 15px; }
+  .statusbox { display: none; margin-top: 12px; background: #182130; border: 1px solid #2b3648; border-radius: 12px; padding: 14px; font-size: 15px; }
   .btn { display: block; width: 100%; padding: 13px; margin-top: 14px; border: 0; border-radius: 10px; background: #1f6feb; color: #fff; font-size: 16px; }
   .btn.secondary { background: #24314a; }
   #map { height: 62vh; border-radius: 12px; }
@@ -53,8 +56,8 @@
 
 <section id="scan" class="active">
   <label for="address">Delivery address</label>
-  <input type="text" id="address" placeholder="e.g. 52 Connaught Street, Blockhouse Bay, Auckland">
-  <div class="hint" id="roadHint"></div>
+  <textarea id="address" placeholder="e.g. 52 Connaught Street, Blockhouse Bay, Auckland"></textarea>
+  <div class="roadbox" id="roadHint"></div>
   <label>Parcel photo (optional)</label>
   <div class="row">
     <button id="scanBtn">⛶ Scan label</button>
@@ -70,7 +73,7 @@
       <button id="deletePhotoBtn">🗑 Delete photo</button>
     </div>
   </div>
-  <div class="hint" id="ocrStatus"></div>
+  <div class="statusbox" id="ocrStatus"></div>
   <div class="hint" id="ocrRaw" style="white-space:pre-wrap"></div>
   <button class="btn" id="saveBtn">Save parcel</button>
   <button class="btn secondary" id="saveNextBtn">Save + scan next</button>
@@ -130,10 +133,10 @@ function showTab(id) {
 // ---------- add parcel ----------
 $('address').addEventListener('input', () => {
   const v = $('address').value.trim();
-  if (!v) { $('roadHint').textContent = ''; return; }
+  if (!v) { $('roadHint').style.display='none'; $('roadHint').textContent = ''; return; }
   const { road } = parseAddress(v);
   const n = stops.filter(s => s.road === road).reduce((a, s) => a + s.count, 0);
-  $('roadHint').textContent = 'Road category: ' + road + (n ? ' — ' + n + ' parcel(s) already on this road' : ' — first parcel on this road');
+  $('roadHint').style.display='block'; $('roadHint').innerHTML = '📍 Road category: <b>' + road + '</b>' + (n ? ' — ' + n + ' parcel(s) already on this road today.' : ' — first parcel on this road today.');
 });
 
 async function geocode(address) {
@@ -173,7 +176,7 @@ async function addParcel(showMap) {
     stops.push(stop);
   }
   save(); renderSummary();
-  $('address').value = ''; clearPhoto(); $('roadHint').textContent = ''; $('ocrStatus').textContent=''; $('ocrRaw').textContent='';
+  $('address').value = ''; clearPhoto(); $('roadHint').style.display='none'; $('ocrStatus').style.display='none'; $('ocrRaw').textContent='';
   alert('Saved under ' + road);
   if (stop.lat == null) {
     try { const g = await geocode(address); if (g) { stop.lat = g.lat; stop.lng = g.lng; save(); drawPins(); } } catch (e) {}
@@ -187,8 +190,7 @@ $('saveMapBtn').onclick = () => addParcel(true);
 function renderSummary() {
   const open = stops.filter(s => !s.done);
   const roads = new Set(open.map(s => s.road)).size;
-  $('summary').textContent = open.length + ' stop(s) · ' + roads + ' road(s) · ' +
-    open.reduce((a, s) => a + s.count, 0) + ' parcel(s)';
+  $('summary').textContent = open.length + ' stop(s) · ' + roads + ' road(s) · ' + open.reduce((a,x)=>a+x.count,0) + ' parcel(s)' + (stops.some(x=>x.done) ? ' · ' + stops.filter(x=>x.done).reduce((a,x)=>a+x.count,0) + ' delivered' : '');
 }
 function renderParcels() {
   const byRoad = {};
@@ -282,7 +284,7 @@ function clearPhoto() {
 }
 $('chooseBtn').onclick = () => $('photo').click();
 $('photo').addEventListener('change', () => { if ($('photo').files[0]) showPhoto($('photo').files[0]); });
-$('deletePhotoBtn').onclick = () => { clearPhoto(); $('ocrStatus').textContent = 'Photo deleted. Scan or choose a new one.'; };
+$('deletePhotoBtn').onclick = () => { clearPhoto(); $('ocrStatus').style.display='block'; $('ocrStatus').textContent = 'Photo deleted. Scan or choose a new one.'; };
 $('retakeBtn').onclick = () => { clearPhoto(); $('labelPhoto').click(); };
 
 // ---------- fast label OCR (same as Muse version) ----------
@@ -350,7 +352,7 @@ $('labelPhoto').addEventListener('change', async () => {
   if (!file) return;
   showPhoto(file);
   const t0 = performance.now();
-  $('ocrStatus').textContent = 'Reading label…';
+  $('ocrStatus').style.display='block'; $('ocrStatus').textContent = 'Reading label…';
   try {
     await warmOcr();
     const img = await preprocess(file);
