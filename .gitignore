@@ -1,0 +1,6 @@
+# Never commit real customer data
+*.csv
+addresses.*
+parcels.*
+photos/
+.DS_Store

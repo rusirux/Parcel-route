@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parcel Route</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #10151d; color: #eef2f7; }
+  header { padding: 14px 16px 8px; }
+  h1 { margin: 0; font-size: 22px; }
+  .sub { color: #9fb0c3; font-size: 13px; margin-top: 2px; }
+  nav { display: flex; gap: 8px; padding: 8px 16px; }
+  nav button { flex: 1; padding: 10px; border-radius: 10px; border: 1px solid #2b3648; background: #182130; color: #eef2f7; font-size: 15px; }
+  nav button.active { background: #1f6feb; border-color: #1f6feb; }
+  section { padding: 8px 16px 24px; display: none; }
+  section.active { display: block; }
+  label { display: block; margin: 12px 0 6px; font-size: 14px; color: #c7d3e4; }
+  input[type=text] { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #2b3648; background: #0c1119; color: #fff; font-size: 16px; }
+  .btn { display: block; width: 100%; padding: 13px; margin-top: 14px; border: 0; border-radius: 10px; background: #1f6feb; color: #fff; font-size: 16px; }
+  .btn.secondary { background: #24314a; }
+  #map { height: 62vh; border-radius: 12px; }
+  .road { margin: 16px 0 6px; font-weight: 700; }
+  .stop { display: flex; gap: 10px; align-items: center; background: #182130; border: 1px solid #2b3648; border-radius: 10px; padding: 10px; margin: 8px 0; }
+  .stop img { width: 52px; height: 52px; object-fit: cover; border-radius: 8px; }
+  .stop .addr { flex: 1; }
+  .stop button { padding: 8px 10px; border-radius: 8px; border: 0; background: #24314a; color: #fff; }
+  .done { opacity: .45; }
+  .hint { color: #9fb0c3; font-size: 13px; }
+  .pin-num { background: #1f6feb; color: #fff; border-radius: 50%; width: 28px; height: 28px; line-height: 28px; text-align: center; font-weight: 700; border: 2px solid #fff; }
+  .you-dot { background: #2f81f7; border: 3px solid #fff; border-radius: 50%; width: 18px; height: 18px; box-shadow: 0 0 0 6px rgba(47,129,247,.35); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Parcel Route</h1>
+  <div class="sub" id="summary">No parcels yet</div>
+</header>
+<nav>
+  <button data-tab="scan" class="active">Add</button>
+  <button data-tab="parcels">Parcels</button>
+  <button data-tab="mapTab">Map</button>
+  <button data-tab="route">Route</button>
+</nav>
+
+<section id="scan" class="active">
+  <label for="address">Delivery address</label>
+  <input type="text" id="address" placeholder="e.g. 52 Connaught Street, Blockhouse Bay, Auckland">
+  <div class="hint" id="roadHint"></div>
+  <label for="photo">Parcel photo (optional)</label>
+  <input type="file" id="photo" accept="image/*" capture="environment">
+  <button class="btn" id="saveBtn">Save parcel</button>
+  <button class="btn secondary" id="saveMapBtn">Save + show pin on map</button>
+</section>
+
+<section id="parcels">
+  <div id="parcelList"></div>
+</section>
+
+<section id="mapTab">
+  <div id="map"></div>
+  <button class="btn" id="locateBtn">Show my blue dot</button>
+  <div class="hint" id="locateHint">Tap the button and allow location to see yourself on the map. Tap any pin to see its address.</div>
+</section>
+
+<section id="route">
+  <button class="btn" id="buildBtn">Build route (nearest first)</button>
+  <div id="routeList"></div>
+  <a id="mapsLink" class="btn" style="text-align:center;text-decoration:none;display:none" target="_blank" rel="noopener">Open in Google Maps</a>
+</section>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ---------- data ----------
+const KEY = 'parcel-route-v1';
+let stops = JSON.parse(localStorage.getItem(KEY) || '[]'); // {id,address,road,house,lat,lng,photos:[],count,done}
+let myPos = null, watchId = null;
+
+const save = () => localStorage.setItem(KEY, JSON.stringify(stops));
+const $ = id => document.getElementById(id);
+
+// ---------- road name ----------
+const SUFFIX = { st:'Street', street:'Street', rd:'Road', road:'Road', ave:'Avenue', avenue:'Avenue',
+  dr:'Drive', drive:'Drive', pl:'Place', place:'Place', cres:'Crescent', crescent:'Crescent',
+  tce:'Terrace', terrace:'Terrace', lane:'Lane', ln:'Lane', way:'Way', hwy:'Highway', highway:'Highway' };
+function parseAddress(address) {
+  const first = address.split(',')[0].trim();
+  const house = (first.match(/(\d+[A-Za-z]?)\s*$/) || first.match(/^(\d+[A-Za-z]?)/) || [])[1] || '';
+  const words = first.replace(/^\d+[A-Za-z]?\s+/, '').replace(/\b\d+\/\d+\b/g, '').trim().split(/\s+/);
+  const last = (words[words.length - 1] || '').toLowerCase().replace(/\.$/, '');
+  if (SUFFIX[last] && words.length > 1) {
+    return { house, road: words.slice(0, -1).join(' ') + ' ' + SUFFIX[last] };
+  }
+  return { house, road: 'Road not recognised' };
+}
+
+// ---------- tabs ----------
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+function showTab(id) {
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('active', s.id === id));
+  if (id === 'mapTab') { initMap(); setTimeout(() => map.invalidateSize(), 50); drawPins(); }
+  if (id === 'parcels') renderParcels();
+}
+
+// ---------- add parcel ----------
+$('address').addEventListener('input', () => {
+  const v = $('address').value.trim();
+  if (!v) { $('roadHint').textContent = ''; return; }
+  const { road } = parseAddress(v);
+  const n = stops.filter(s => s.road === road).reduce((a, s) => a + s.count, 0);
+  $('roadHint').textContent = 'Road category: ' + road + (n ? ' — ' + n + ' parcel(s) already on this road' : ' — first parcel on this road');
+});
+
+async function geocode(address) {
+  const q = encodeURIComponent(address + ', New Zealand');
+  const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + q);
+  const j = await r.json();
+  return j[0] ? { lat: +j[0].lat, lng: +j[0].lon } : null;
+}
+
+function readPhoto() {
+  return new Promise(res => {
+    const f = $('photo').files[0];
+    if (!f) return res(null);
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      const scale = Math.min(1, 400 / img.width);
+      c.width = img.width * scale; c.height = img.height * scale;
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      res(c.toDataURL('image/jpeg', 0.7));
+    };
+    img.onerror = () => res(null);
+    img.src = URL.createObjectURL(f);
+  });
+}
+
+async function addParcel(showMap) {
+  const address = $('address').value.trim();
+  if (!address) { alert('Enter an address first'); return; }
+  const { road, house } = parseAddress(address);
+  const photo = await readPhoto();
+  const norm = a => a.toLowerCase().replace(/\s+/g, ' ').trim();
+  let stop = stops.find(s => norm(s.address) === norm(address) && !s.done);
+  if (stop) { stop.count++; if (photo) stop.photos.push(photo); }
+  else {
+    stop = { id: Date.now(), address, road, house, lat: null, lng: null, photos: photo ? [photo] : [], count: 1, done: false };
+    stops.push(stop);
+  }
+  save(); renderSummary();
+  $('address').value = ''; $('photo').value = ''; $('roadHint').textContent = '';
+  alert('Saved under ' + road);
+  if (stop.lat == null) {
+    try { const g = await geocode(address); if (g) { stop.lat = g.lat; stop.lng = g.lng; save(); drawPins(); } } catch (e) {}
+  }
+  if (showMap) showTab('mapTab');
+}
+$('saveBtn').onclick = () => addParcel(false);
+$('saveMapBtn').onclick = () => addParcel(true);
+
+// ---------- parcels grouped by road ----------
+function renderSummary() {
+  const open = stops.filter(s => !s.done);
+  const roads = new Set(open.map(s => s.road)).size;
+  $('summary').textContent = open.length + ' stop(s) · ' + roads + ' road(s) · ' +
+    open.reduce((a, s) => a + s.count, 0) + ' parcel(s)';
+}
+function renderParcels() {
+  const byRoad = {};
+  stops.forEach(s => (byRoad[s.road] = byRoad[s.road] || []).push(s));
+  $('parcelList').innerHTML = Object.keys(byRoad).sort().map(road => {
+    const list = byRoad[road].sort((a, b) => (parseInt(a.house) || 0) - (parseInt(b.house) || 0));
+    const count = list.reduce((a, s) => a + s.count, 0);
+    return '<div class="road">' + road + ' (' + count + ' parcel' + (count > 1 ? 's' : '') + ')</div>' +
+      list.map(s =>
+        '<div class="stop' + (s.done ? ' done' : '') + '">' +
+        (s.photos[0] ? '<img src="' + s.photos[0] + '">' : '') +
+        '<div class="addr">' + s.address + (s.count > 1 ? ' ×' + s.count : '') + '</div>' +
+        '<button onclick="toggleDone(' + s.id + ')">' + (s.done ? 'Undo' : 'Delivered') + '</button></div>'
+      ).join('');
+  }).join('') || '<p class="hint">No parcels yet. Add one on the Add tab.</p>';
+}
+window.toggleDone = id => { const s = stops.find(x => x.id === id); s.done = !s.done; save(); renderParcels(); renderSummary(); drawPins(); };
+
+// ---------- map ----------
+let map = null, pinLayer = null, youMarker = null;
+function initMap() {
+  if (map) return;
+  map = L.map('map').setView([-36.91, 174.78], 12); // Auckland
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
+  pinLayer = L.layerGroup().addTo(map);
+}
+function drawPins() {
+  if (!map) return;
+  pinLayer.clearLayers();
+  const open = stops.filter(s => !s.done && s.lat != null);
+  open.forEach((s, i) => {
+    const icon = L.divIcon({ className: '', html: '<div class="pin-num">' + (i + 1) + '</div>', iconSize: [28, 28] });
+    L.marker([s.lat, s.lng], { icon }).addTo(pinLayer)
+      .bindPopup('<b>' + s.address + '</b><br>' + s.count + ' parcel(s) · ' + s.road +
+        (s.photos[0] ? '<br><img src="' + s.photos[0] + '" style="width:140px;border-radius:8px;margin-top:6px">' : ''));
+  });
+  if (open.length) map.fitBounds(open.map(s => [s.lat, s.lng]), { padding: [40, 40] });
+}
+$('locateBtn').onclick = () => {
+  initMap();
+  if (!navigator.geolocation) { $('locateHint').textContent = 'This browser has no location support.'; return; }
+  $('locateHint').textContent = 'Finding you… tap Allow if asked.';
+  const onPos = p => {
+    myPos = { lat: p.coords.latitude, lng: p.coords.longitude };
+    if (!youMarker) {
+      youMarker = L.marker([myPos.lat, myPos.lng],
+        { icon: L.divIcon({ className: '', html: '<div class="you-dot"></div>', iconSize: [18, 18] }) })
+        .addTo(map).bindPopup('You are here');
+    } else youMarker.setLatLng([myPos.lat, myPos.lng]);
+    map.setView([myPos.lat, myPos.lng], Math.max(map.getZoom(), 14));
+    $('locateHint').textContent = 'Blue dot on — that is you. It follows you while the map is open.';
+  };
+  const onErr = () => { $('locateHint').textContent =
+    'Location is blocked. On Android: Settings → Apps → your browser → Permissions → Location → Allow, then tap the button again. (Live location also needs an https:// page.)'; };
+  navigator.geolocation.getCurrentPosition(onPos, onErr, { timeout: 10000 });
+  if (watchId == null) watchId = navigator.geolocation.watchPosition(onPos, () => {}, { enableHighAccuracy: true });
+};
+
+// ---------- route ----------
+const dist = (a, b) => Math.hypot(a.lat - b.lat, a.lng - b.lng);
+$('buildBtn').onclick = () => {
+  const open = stops.filter(s => !s.done && s.lat != null);
+  if (!open.length) { alert('No stops with pins yet — add addresses first (internet needed once to place each pin).'); return; }
+  const remaining = [...open], ordered = [];
+  let from = myPos || remaining.shift();
+  if (!myPos) ordered.push(from);
+  while (remaining.length) {
+    remaining.sort((a, b) => dist(from, a) - dist(from, b));
+    from = remaining.shift(); ordered.push(from);
+  }
+  $('routeList').innerHTML = ordered.map((s, i) =>
+    '<div class="stop"><div class="pin-num">' + (i + 1) + '</div><div class="addr">' + s.address +
+    (s.count > 1 ? ' ×' + s.count : '') + '</div></div>').join('');
+  const pts = ordered.map(s => s.lat + ',' + s.lng);
+  const url = 'https://www.google.com/maps/dir/' + (myPos ? myPos.lat + ',' + myPos.lng + '/' : '') + pts.join('/');
+  const link = $('mapsLink'); link.href = url; link.style.display = 'block';
+};
+
+renderSummary();
+</script>
+</body>
+</html>
