@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache">
 <title>Parcel Route</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
@@ -29,6 +30,11 @@
   .stop button { padding: 8px 10px; border-radius: 8px; border: 0; background: #24314a; color: #fff; }
   .done { opacity: .45; }
   .hint { color: #9fb0c3; font-size: 13px; }
+  .row { display: flex; gap: 10px; margin-top: 6px; }
+  .row button { flex: 1; padding: 14px; border-radius: 10px; border: 1px solid #2b3648; background: #24314a; color: #fff; font-size: 15px; }
+  #previewWrap { display: none; margin-top: 12px; background: #0c1119; border: 1px solid #2b3648; border-radius: 12px; padding: 10px; text-align: center; }
+  #preview { max-width: 100%; max-height: 320px; border-radius: 8px; }
+  #deletePhotoBtn { background: #5a2432; }
   .pin-num { background: #1f6feb; color: #fff; border-radius: 50%; width: 28px; height: 28px; line-height: 28px; text-align: center; font-weight: 700; border: 2px solid #fff; }
   .you-dot { background: #2f81f7; border: 3px solid #fff; border-radius: 50%; width: 18px; height: 18px; box-shadow: 0 0 0 6px rgba(47,129,247,.35); }
 </style>
@@ -46,15 +52,26 @@
 </nav>
 
 <section id="scan" class="active">
-  <button class="btn" id="scanBtn">📷 Scan label — read address from photo</button>
-  <input type="file" id="labelPhoto" accept="image/*" capture="environment" style="display:none">
-  <div class="hint" id="ocrStatus"></div>
-  <div class="hint" id="ocrRaw" style="white-space:pre-wrap"></div>
   <label for="address">Delivery address</label>
   <input type="text" id="address" placeholder="e.g. 52 Connaught Street, Blockhouse Bay, Auckland">
   <div class="hint" id="roadHint"></div>
-  <label for="photo">Parcel photo (optional)</label>
-  <input type="file" id="photo" accept="image/*" capture="environment">
+  <label>Parcel photo (optional)</label>
+  <div class="row">
+    <button id="scanBtn">⛶ Scan label</button>
+    <button id="chooseBtn">🖼 Choose photo</button>
+  </div>
+  <input type="file" id="labelPhoto" accept="image/*" capture="environment" style="display:none">
+  <input type="file" id="photo" accept="image/*" style="display:none">
+  <div class="hint">Scan label photos the parcel and reads the address for you — check it above before saving. The photo is saved too, so you can find the right parcel at the house.</div>
+  <div id="previewWrap">
+    <img id="preview" alt="Parcel photo">
+    <div class="row">
+      <button id="retakeBtn">↻ Retake photo</button>
+      <button id="deletePhotoBtn">🗑 Delete photo</button>
+    </div>
+  </div>
+  <div class="hint" id="ocrStatus"></div>
+  <div class="hint" id="ocrRaw" style="white-space:pre-wrap"></div>
   <button class="btn" id="saveBtn">Save parcel</button>
   <button class="btn secondary" id="saveNextBtn">Save + scan next</button>
   <button class="btn secondary" id="saveMapBtn">Save + show pin on map</button>
@@ -128,7 +145,7 @@ async function geocode(address) {
 
 function readPhoto() {
   return new Promise(res => {
-    const f = $('photo').files[0];
+    const f = currentPhotoFile;
     if (!f) return res(null);
     const img = new Image();
     img.onload = () => {
@@ -156,7 +173,7 @@ async function addParcel(showMap) {
     stops.push(stop);
   }
   save(); renderSummary();
-  $('address').value = ''; $('photo').value = ''; $('roadHint').textContent = '';
+  $('address').value = ''; clearPhoto(); $('roadHint').textContent = ''; $('ocrStatus').textContent=''; $('ocrRaw').textContent='';
   alert('Saved under ' + road);
   if (stop.lat == null) {
     try { const g = await geocode(address); if (g) { stop.lat = g.lat; stop.lng = g.lng; save(); drawPins(); } } catch (e) {}
@@ -251,6 +268,23 @@ $('buildBtn').onclick = () => {
 };
 
 
+
+// ---------- parcel photo preview / delete / retake ----------
+let currentPhotoFile = null;
+function showPhoto(file) {
+  currentPhotoFile = file;
+  if (file) { $('preview').src = URL.createObjectURL(file); $('previewWrap').style.display = 'block'; }
+}
+function clearPhoto() {
+  currentPhotoFile = null;
+  $('photo').value = ''; $('labelPhoto').value = '';
+  $('preview').removeAttribute('src'); $('previewWrap').style.display = 'none';
+}
+$('chooseBtn').onclick = () => $('photo').click();
+$('photo').addEventListener('change', () => { if ($('photo').files[0]) showPhoto($('photo').files[0]); });
+$('deletePhotoBtn').onclick = () => { clearPhoto(); $('ocrStatus').textContent = 'Photo deleted. Scan or choose a new one.'; };
+$('retakeBtn').onclick = () => { clearPhoto(); $('labelPhoto').click(); };
+
 // ---------- fast label OCR (same as Muse version) ----------
 let ocrWorker = null;
 async function warmOcr() {
@@ -314,6 +348,7 @@ $('scanBtn').onclick = () => $('labelPhoto').click();
 $('labelPhoto').addEventListener('change', async () => {
   const file = $('labelPhoto').files[0];
   if (!file) return;
+  showPhoto(file);
   const t0 = performance.now();
   $('ocrStatus').textContent = 'Reading label…';
   try {
@@ -334,7 +369,6 @@ $('labelPhoto').addEventListener('change', async () => {
   } catch (e) {
     $('ocrStatus').textContent = 'Reading failed — check internet for first scan, then try again.';
   }
-  $('labelPhoto').value = '';
 });
 $('saveNextBtn').onclick = async () => { await addParcel(false); $('scanBtn').click(); };
 
