@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Parcel Route</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, sans-serif; background: #10151d; color: #eef2f7; }
@@ -45,12 +46,17 @@
 </nav>
 
 <section id="scan" class="active">
+  <button class="btn" id="scanBtn">📷 Scan label — read address from photo</button>
+  <input type="file" id="labelPhoto" accept="image/*" capture="environment" style="display:none">
+  <div class="hint" id="ocrStatus"></div>
+  <div class="hint" id="ocrRaw" style="white-space:pre-wrap"></div>
   <label for="address">Delivery address</label>
   <input type="text" id="address" placeholder="e.g. 52 Connaught Street, Blockhouse Bay, Auckland">
   <div class="hint" id="roadHint"></div>
   <label for="photo">Parcel photo (optional)</label>
   <input type="file" id="photo" accept="image/*" capture="environment">
   <button class="btn" id="saveBtn">Save parcel</button>
+  <button class="btn secondary" id="saveNextBtn">Save + scan next</button>
   <button class="btn secondary" id="saveMapBtn">Save + show pin on map</button>
 </section>
 
@@ -243,6 +249,94 @@ $('buildBtn').onclick = () => {
   const url = 'https://www.google.com/maps/dir/' + (myPos ? myPos.lat + ',' + myPos.lng + '/' : '') + pts.join('/');
   const link = $('mapsLink'); link.href = url; link.style.display = 'block';
 };
+
+
+// ---------- fast label OCR (same as Muse version) ----------
+let ocrWorker = null;
+async function warmOcr() {
+  if (ocrWorker || !window.Tesseract) return;
+  try { ocrWorker = await Tesseract.createWorker('eng'); } catch (e) {}
+}
+warmOcr(); // preload so first scan is fast
+
+function preprocess(file) {
+  return new Promise(res => {
+    const img = new Image();
+    img.onload = () => {
+      // crop centre label area, cap width for speed, greyscale + contrast
+      const cropW = img.width * 0.92, cropH = img.height * 0.92;
+      const sx = (img.width - cropW) / 2, sy = (img.height - cropH) / 2;
+      const scale = Math.min(1, 1400 / cropW);
+      const c = document.createElement('canvas');
+      c.width = cropW * scale; c.height = cropH * scale;
+      const ctx = c.getContext('2d');
+      ctx.filter = 'grayscale(1) contrast(1.35) brightness(1.05)';
+      ctx.drawImage(img, sx, sy, cropW, cropH, 0, 0, c.width, c.height);
+      c.toBlob(b => res(b), 'image/jpeg', 0.85);
+    };
+    img.onerror = () => res(file);
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+const ROAD_WORDS = /\b(street|st|road|rd|avenue|ave|drive|dr|place|pl|crescent|cres|terrace|tce|lane|ln|way|highway|hwy|parade|close|court|ct)\b/i;
+function cleanOcrLine(l) {
+  return l.replace(/[|_~^]/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/\b([0-9])[Oo]([0-9]{2})\b/g, '$10$2')
+    .replace(/\b[Oo]([0-9]{3})\b/g, '0$1');
+}
+function extractAddress(text) {
+  const lines = text.split('\n').map(cleanOcrLine).filter(l => l.length > 2);
+  const bad = /(tracking|barcode|phone|tel|sender|from:|courier|weight|kg\b|www\.|@|ref[: ]|order)/i;
+  let best = null, bestScore = -1;
+  lines.forEach((l, i) => {
+    if (bad.test(l)) return;
+    let score = 0;
+    if (/^\d+[A-Za-z]?\s+\w+/.test(l)) score += 3;
+    if (ROAD_WORDS.test(l)) score += 4;
+    if (/\b(unit|flat|apt)\b/i.test(l)) score += 1;
+    if (score > bestScore) { bestScore = score; best = i; }
+  });
+  if (best === null || bestScore < 4) return '';
+  const parts = [lines[best]];
+  // suburb / city / postcode lines after the street line
+  for (let i = best + 1; i < Math.min(lines.length, best + 4); i++) {
+    const l = lines[i];
+    if (bad.test(l)) continue;
+    if (/auckland|wellington|christchurch|hamilton|tauranga|dunedin|palmerston|rotorua|napier|whangarei|invercargill|nelson/i.test(l) || /\b\d{4}\b/.test(l) || /^[A-Z][a-z]+( [A-Z][a-z]+){0,2}$/.test(l)) parts.push(l);
+  }
+  // unit line before street line
+  if (best > 0 && /\b(unit|flat|apt)\b/i.test(lines[best - 1])) parts.unshift(lines[best - 1]);
+  return parts.join(', ').replace(/,\s*,/g, ', ');
+}
+
+$('scanBtn').onclick = () => $('labelPhoto').click();
+$('labelPhoto').addEventListener('change', async () => {
+  const file = $('labelPhoto').files[0];
+  if (!file) return;
+  const t0 = performance.now();
+  $('ocrStatus').textContent = 'Reading label…';
+  try {
+    await warmOcr();
+    const img = await preprocess(file);
+    const { data } = ocrWorker ? await ocrWorker.recognize(img)
+                               : await Tesseract.recognize(img, 'eng');
+    const addr = extractAddress(data.text || '');
+    const secs = ((performance.now() - t0) / 1000).toFixed(1);
+    if (addr) {
+      $('address').value = addr;
+      $('address').dispatchEvent(new Event('input'));
+      $('ocrStatus').textContent = 'Address read in ' + secs + 's — check it, then Save.';
+    } else {
+      $('ocrStatus').textContent = 'Could not find an address in ' + secs + 's — try closer, straight-on, good light.';
+    }
+    $('ocrRaw').textContent = data.text ? 'What the label said:\n' + data.text.trim() : '';
+  } catch (e) {
+    $('ocrStatus').textContent = 'Reading failed — check internet for first scan, then try again.';
+  }
+  $('labelPhoto').value = '';
+});
+$('saveNextBtn').onclick = async () => { await addParcel(false); $('scanBtn').click(); };
 
 renderSummary();
 </script>

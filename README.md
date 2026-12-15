@@ -60,3 +60,7 @@ Rusiru Senarath — Bachelor of Applied Computing Technologies student, Whitecli
 ## Android app (offline)
 
 There is also a native Android version in the `android/` folder. It saves parcels in an on-phone database, so adding parcels, road grouping, map pins and route order work offline. See [ANDROID.md](ANDROID.md) for simple build and install instructions, including how to download the APK built automatically by GitHub Actions.
+
+## Label scanning
+
+Tap **Scan label** on the Add tab and photograph the parcel label. The app crops the label, reads the address on the phone (Tesseract OCR, NZ-address aware: it ignores tracking numbers and sender details), and fills the address in for you to check before saving. **Save + scan next** is for working through a pile of parcels quickly. The first scan needs internet once to load the reading engine; after that it is cached by the browser.
