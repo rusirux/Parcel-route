@@ -56,3 +56,7 @@ Parcel addresses and photos stay on your phone. The only outside calls are the m
 ## Author
 
 Rusiru Senarath — Bachelor of Applied Computing Technologies student, Whitecliffe College, Auckland.
+
+## Android app (offline)
+
+There is also a native Android version in the `android/` folder. It saves parcels in an on-phone database, so adding parcels, road grouping, map pins and route order work offline. See [ANDROID.md](ANDROID.md) for simple build and install instructions, including how to download the APK built automatically by GitHub Actions.

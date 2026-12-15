@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark navy theme matching the web version (#10151d / #1f6feb). -->
+    <style name="Theme.ParcelRoute" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#10151d</item>
+        <item name="android:colorBackground">#10151d</item>
+        <item name="android:statusBarColor">#10151d</item>
+        <item name="android:navigationBarColor">#10151d</item>
+        <item name="android:textColorPrimary">#eef2f7</item>
+        <item name="android:textColorSecondary">#9fb0c3</item>
+        <item name="android:colorAccent">#1f6feb</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

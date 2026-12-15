@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Blue map pin on the dark navy background, drawn with paths only. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Pin tail -->
+    <path
+        android:fillColor="#1f6feb"
+        android:pathData="M38,56 L70,56 L54,90 Z" />
+    <!-- Pin head (circle as two arcs) -->
+    <path
+        android:fillColor="#1f6feb"
+        android:pathData="M32,42 a22,22 0,1 1,44 0 a22,22 0,1 1,-44 0" />
+    <!-- White centre -->
+    <path
+        android:fillColor="#ffffff"
+        android:pathData="M45,42 a9,9 0,1 1,18 0 a9,9 0,1 1,-18 0" />
+</vector>
