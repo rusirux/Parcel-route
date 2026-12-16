@@ -220,6 +220,7 @@ function renderParcels() {
         const list = byRoad[road].sort((a,b)=>(parseInt(a.house)||0)-(parseInt(b.house)||0));
         const count = list.reduce((a,s)=>a+s.count,0);
         return '<div class="road">' + road + ' (' + count + ' parcel' + (count>1?'s':'') + ')</div>' +
+          '<button class="btn secondary" style="margin:4px 0 8px;padding:10px" onclick="openRoadInMaps(\'' + day + '\',\'' + road.replace(/'/g,"\\'") + '\')">🗺 Add ' + road + ' addresses as a list to Google Maps</button>' +
           list.map(s =>
             '<div class="stop' + (s.done ? ' done' : '') + '">' +
             (s.photos[0] ? '<img src="' + s.photos[0] + '">' : '') +
@@ -427,6 +428,10 @@ function openStopsInMaps(list) {
       () => go(''), { timeout: 8000 }); // no origin = Google Maps uses current location
   } else go('');
 }
+window.openRoadInMaps = (day, road) => {
+  const list = stops.filter(s => (s.addedAt ? s.addedAt.slice(0,10) : 'earlier') === day && s.road === road);
+  openStopsInMaps(list);
+};
 window.openDayInMaps = day => {
   const list = stops.filter(s => (s.addedAt ? s.addedAt.slice(0,10) : 'earlier') === day);
   openStopsInMaps(list);
