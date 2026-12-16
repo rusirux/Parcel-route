@@ -46,7 +46,7 @@
 <header>
   <h1>Parcel Route</h1>
   <div class="sub" id="summary">No parcels yet</div>
-  <div class="sub">Version 17 Dec 2026 — daily Google Maps from current location</div>
+  <div class="sub">Version 17 Dec 2026 — address list to Google Maps</div>
 </header>
 <nav>
   <button data-tab="scan" class="active">Add</button>
@@ -93,7 +93,7 @@
 
 <section id="route">
   <button class="btn" id="buildBtn">Build route (nearest first)</button>
-  <button class="btn secondary" id="extractMapsBtn">Extract today's stops to Google Maps list</button>
+  <button class="btn secondary" id="extractMapsBtn">Add today's addresses as a list to Google Maps</button>
   <button class="btn secondary" id="copyListBtn">Copy today's address list</button>
   <div class="hint" id="extractHint"></div>
   <div id="routeList"></div>
@@ -215,7 +215,7 @@ function renderParcels() {
     const byRoad = {};
     dayStops.forEach(s => (byRoad[s.road] = byRoad[s.road] || []).push(s));
     return '<div class="road" style="font-size:18px;margin-top:22px">' + dayLabel(dayStops[0].addedAt) + ' (' + total + ' parcel' + (total>1?'s':'') + ')</div>' +
-      '<button class="btn secondary" style="margin:6px 0 10px" onclick="openDayInMaps(\'' + day + '\')">🗺 Open this day in Google Maps (start: my location)</button>' +
+      '<button class="btn secondary" style="margin:6px 0 10px" onclick="openDayInMaps(\'' + day + '\')">🗺 Add this day's addresses as a list to Google Maps</button>' +
       Object.keys(byRoad).sort().map(road => {
         const list = byRoad[road].sort((a,b)=>(parseInt(a.house)||0)-(parseInt(b.house)||0));
         const count = list.reduce((a,s)=>a+s.count,0);
