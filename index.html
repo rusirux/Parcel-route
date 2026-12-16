@@ -410,14 +410,16 @@ function openStopsInMaps(list) {
   const open = list.filter(s => !s.done);
   if (!open.length) { alert('No undelivered stops for this day.'); return; }
   const go = origin => {
-    // Google Maps allows 9 waypoints + destination per link: chunk by 10
-    for (let i = 0; i < open.length; i += 10) {
-      const chunk = open.slice(i, i + 10);
-      const dest = encodeURIComponent(chunk[chunk.length-1].address + ', New Zealand');
-      const way = chunk.slice(0,-1).map(s => encodeURIComponent(s.address + ', New Zealand')).join('|');
-      const url = 'https://www.google.com/maps/dir/?api=1' +
-        (origin ? '&origin=' + origin : '') +
-        '&destination=' + dest + (way ? '&waypoints=' + way : '') + '&travelmode=driving';
+    // Every sub-address as its own stop in the list. Path format
+    // /maps/dir/start/stop1/stop2/... shows ALL stops in Google Maps,
+    // unlike the waypoints parameter which can collapse to one pin.
+    const sorted = [...open].sort((a,b)=>(parseInt(a.house)||0)-(parseInt(b.house)||0));
+    for (let i = 0; i < sorted.length; i += 10) {
+      const chunk = sorted.slice(i, i + 10);
+      const stopsPath = chunk.map(s => encodeURIComponent(
+        /auckland/i.test(s.address) ? s.address : s.address + ', Auckland, New Zealand')).join('/');
+      const start = origin ? encodeURIComponent(origin) : 'Current+Location';
+      const url = 'https://www.google.com/maps/dir/' + start + '/' + stopsPath + '/?travelmode=driving';
       window.open(url, '_blank');
     }
   };
