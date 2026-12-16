@@ -46,6 +46,7 @@
 <header>
   <h1>Parcel Route</h1>
   <div class="sub" id="summary">No parcels yet</div>
+  <div class="sub">Version 17 Dec 2026 — dates + Google Maps list</div>
 </header>
 <nav>
   <button data-tab="scan" class="active">Add</button>
@@ -65,7 +66,7 @@
   </div>
   <input type="file" id="labelPhoto" accept="image/*" capture="environment" style="display:none">
   <input type="file" id="photo" accept="image/*" style="display:none">
-  <div class="hint">Scan label photos the parcel and reads the address for you — check it above before saving. The photo is saved too, so you can find the right parcel at the house.</div>
+  <div class="hint">Scan label photos the parcel, reads the address, saves it automatically and opens the camera for the next parcel — no checking needed. Cancel the camera to stop.</div>
   <div id="previewWrap">
     <img id="preview" alt="Parcel photo">
     <div class="row">
@@ -92,6 +93,9 @@
 
 <section id="route">
   <button class="btn" id="buildBtn">Build route (nearest first)</button>
+  <button class="btn secondary" id="extractMapsBtn">Extract today's stops to Google Maps list</button>
+  <button class="btn secondary" id="copyListBtn">Copy today's address list</button>
+  <div class="hint" id="extractHint"></div>
   <div id="routeList"></div>
   <a id="mapsLink" class="btn" style="text-align:center;text-decoration:none;display:none" target="_blank" rel="noopener">Open in Google Maps</a>
 </section>
@@ -170,16 +174,15 @@ async function addParcel(showMap) {
   const photo = await readPhoto();
   const norm = a => a.toLowerCase().replace(/\s+/g, ' ').trim();
   let stop = stops.find(s => norm(s.address) === norm(address) && !s.done);
-  if (stop) { stop.count++; if (photo) stop.photos.push(photo); }
+  if (stop) { stop.count++; stop.addedAt = new Date().toISOString(); if (photo) stop.photos.push(photo); }
   else {
-    stop = { id: Date.now(), address, road, house, lat: null, lng: null, photos: photo ? [photo] : [], count: 1, done: false };
+    stop = { id: Date.now(), addedAt: new Date().toISOString(), address, road, house, lat: null, lng: null, photos: photo ? [photo] : [], count: 1, done: false };
     stops.push(stop);
   }
   save(); renderSummary();
   $('address').value = ''; clearPhoto(); $('roadHint').style.display='none'; $('ocrStatus').style.display='none'; $('ocrRaw').textContent='';
-  alert('Saved under ' + road);
   if (stop.lat == null) {
-    try { const g = await geocode(address); if (g) { stop.lat = g.lat; stop.lng = g.lng; save(); drawPins(); } } catch (e) {}
+    geocode(address).then(g => { if (g) { stop.lat = g.lat; stop.lng = g.lng; save(); drawPins(); } }).catch(() => {});
   }
   if (showMap) showTab('mapTab');
 }
@@ -192,20 +195,40 @@ function renderSummary() {
   const roads = new Set(open.map(s => s.road)).size;
   $('summary').textContent = open.length + ' stop(s) · ' + roads + ' road(s) · ' + open.reduce((a,x)=>a+x.count,0) + ' parcel(s)' + (stops.some(x=>x.done) ? ' · ' + stops.filter(x=>x.done).reduce((a,x)=>a+x.count,0) + ' delivered' : '');
 }
+function dayLabel(iso) {
+  if (!iso) return 'Saved earlier (no date)';
+  const d = new Date(iso), now = new Date();
+  const same = (a,b) => a.getFullYear()===b.getFullYear() && a.getMonth()===b.getMonth() && a.getDate()===b.getDate();
+  const yest = new Date(now); yest.setDate(now.getDate()-1);
+  const dateStr = d.toLocaleDateString('en-NZ', { weekday:'short', day:'numeric', month:'short', year:'numeric' });
+  if (same(d, now)) return 'Today — ' + dateStr;
+  if (same(d, yest)) return 'Yesterday — ' + dateStr;
+  return dateStr;
+}
 function renderParcels() {
-  const byRoad = {};
-  stops.forEach(s => (byRoad[s.road] = byRoad[s.road] || []).push(s));
-  $('parcelList').innerHTML = Object.keys(byRoad).sort().map(road => {
-    const list = byRoad[road].sort((a, b) => (parseInt(a.house) || 0) - (parseInt(b.house) || 0));
-    const count = list.reduce((a, s) => a + s.count, 0);
-    return '<div class="road">' + road + ' (' + count + ' parcel' + (count > 1 ? 's' : '') + ')</div>' +
-      list.map(s =>
-        '<div class="stop' + (s.done ? ' done' : '') + '">' +
-        (s.photos[0] ? '<img src="' + s.photos[0] + '">' : '') +
-        '<div class="addr">' + s.address + (s.count > 1 ? ' ×' + s.count : '') + '</div>' +
-        '<button onclick="toggleDone(' + s.id + ')">' + (s.done ? 'Undo' : 'Delivered') + '</button></div>'
-      ).join('');
-  }).join('') || '<p class="hint">No parcels yet. Add one on the Add tab.</p>';
+  if (!stops.length) { $('parcelList').innerHTML = '<p class="hint">No parcels yet. Add one on the Add tab.</p>'; return; }
+  const byDay = {};
+  stops.forEach(s => { const k = s.addedAt ? s.addedAt.slice(0,10) : 'earlier'; (byDay[k] = byDay[k] || []).push(s); });
+  $('parcelList').innerHTML = Object.keys(byDay).sort().reverse().map(day => {
+    const dayStops = byDay[day];
+    const total = dayStops.reduce((a,s)=>a+s.count,0);
+    const byRoad = {};
+    dayStops.forEach(s => (byRoad[s.road] = byRoad[s.road] || []).push(s));
+    return '<div class="road" style="font-size:18px;margin-top:22px">' + dayLabel(dayStops[0].addedAt) + ' (' + total + ' parcel' + (total>1?'s':'') + ')</div>' +
+      Object.keys(byRoad).sort().map(road => {
+        const list = byRoad[road].sort((a,b)=>(parseInt(a.house)||0)-(parseInt(b.house)||0));
+        const count = list.reduce((a,s)=>a+s.count,0);
+        return '<div class="road">' + road + ' (' + count + ' parcel' + (count>1?'s':'') + ')</div>' +
+          list.map(s =>
+            '<div class="stop' + (s.done ? ' done' : '') + '">' +
+            (s.photos[0] ? '<img src="' + s.photos[0] + '">' : '') +
+            '<div class="addr">' + s.address + (s.count>1?' ×'+s.count:'') +
+            (s.addedAt ? '<div class="hint">Added ' + new Date(s.addedAt).toLocaleString('en-NZ',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}) + '</div>' : '') +
+            '</div>' +
+            '<button onclick="toggleDone(' + s.id + ')">' + (s.done ? 'Undo' : 'Delivered') + '</button></div>'
+          ).join('');
+      }).join('');
+  }).join('');
 }
 window.toggleDone = id => { const s = stops.find(x => x.id === id); s.done = !s.done; save(); renderParcels(); renderSummary(); drawPins(); };
 
@@ -377,6 +400,29 @@ $('labelPhoto').addEventListener('change', async () => {
   }
 });
 $('saveNextBtn').onclick = async () => { await addParcel(false); $('scanBtn').click(); };
+
+
+// ---------- extract today's stops to Google Maps / list ----------
+function todayStops() {
+  const today = new Date().toISOString().slice(0,10);
+  return stops.filter(s => !s.done && (!s.addedAt || s.addedAt.slice(0,10) === today));
+}
+$('extractMapsBtn').onclick = () => {
+  const list = todayStops();
+  if (!list.length) { $('extractHint').textContent = 'No stops added today yet.'; return; }
+  const dest = encodeURIComponent(list[list.length-1].address + ', New Zealand');
+  const way = list.slice(0,-1).map(s => encodeURIComponent(s.address + ', New Zealand')).join('|');
+  const url = 'https://www.google.com/maps/dir/?api=1&destination=' + dest + (way ? '&waypoints=' + way : '') + '&travelmode=driving';
+  $('extractHint').textContent = 'Opening ' + list.length + ' stop(s) as a Google Maps list…';
+  window.open(url, '_blank');
+};
+$('copyListBtn').onclick = async () => {
+  const list = todayStops();
+  if (!list.length) { $('extractHint').textContent = 'No stops added today yet.'; return; }
+  const text = list.map((s,i) => (i+1) + '. ' + s.address + (s.count>1?' ×'+s.count:'')).join('\n');
+  try { await navigator.clipboard.writeText(text); $('extractHint').textContent = 'Copied ' + list.length + ' address(es) — paste anywhere.'; }
+  catch(e) { $('extractHint').textContent = text; }
+};
 
 renderSummary();
 </script>
