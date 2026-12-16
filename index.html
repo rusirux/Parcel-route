@@ -46,7 +46,7 @@
 <header>
   <h1>Parcel Route</h1>
   <div class="sub" id="summary">No parcels yet</div>
-  <div class="sub">Version 17 Dec 2026 — dates + Google Maps list</div>
+  <div class="sub">Version 17 Dec 2026 — daily Google Maps from current location</div>
 </header>
 <nav>
   <button data-tab="scan" class="active">Add</button>
@@ -215,6 +215,7 @@ function renderParcels() {
     const byRoad = {};
     dayStops.forEach(s => (byRoad[s.road] = byRoad[s.road] || []).push(s));
     return '<div class="road" style="font-size:18px;margin-top:22px">' + dayLabel(dayStops[0].addedAt) + ' (' + total + ' parcel' + (total>1?'s':'') + ')</div>' +
+      '<button class="btn secondary" style="margin:6px 0 10px" onclick="openDayInMaps(\'' + day + '\')">🗺 Open this day in Google Maps (start: my location)</button>' +
       Object.keys(byRoad).sort().map(road => {
         const list = byRoad[road].sort((a,b)=>(parseInt(a.house)||0)-(parseInt(b.house)||0));
         const count = list.reduce((a,s)=>a+s.count,0);
@@ -402,6 +403,35 @@ $('labelPhoto').addEventListener('change', async () => {
 $('saveNextBtn').onclick = async () => { await addParcel(false); $('scanBtn').click(); };
 
 
+
+// ---------- Google Maps list, start = current location ----------
+function openStopsInMaps(list) {
+  const open = list.filter(s => !s.done);
+  if (!open.length) { alert('No undelivered stops for this day.'); return; }
+  const go = origin => {
+    // Google Maps allows 9 waypoints + destination per link: chunk by 10
+    for (let i = 0; i < open.length; i += 10) {
+      const chunk = open.slice(i, i + 10);
+      const dest = encodeURIComponent(chunk[chunk.length-1].address + ', New Zealand');
+      const way = chunk.slice(0,-1).map(s => encodeURIComponent(s.address + ', New Zealand')).join('|');
+      const url = 'https://www.google.com/maps/dir/?api=1' +
+        (origin ? '&origin=' + origin : '') +
+        '&destination=' + dest + (way ? '&waypoints=' + way : '') + '&travelmode=driving';
+      window.open(url, '_blank');
+    }
+  };
+  if (myPos) { go(myPos.lat + ',' + myPos.lng); return; }
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+      p => { myPos = { lat: p.coords.latitude, lng: p.coords.longitude }; go(myPos.lat + ',' + myPos.lng); },
+      () => go(''), { timeout: 8000 }); // no origin = Google Maps uses current location
+  } else go('');
+}
+window.openDayInMaps = day => {
+  const list = stops.filter(s => (s.addedAt ? s.addedAt.slice(0,10) : 'earlier') === day);
+  openStopsInMaps(list);
+};
+
 // ---------- extract today's stops to Google Maps / list ----------
 function todayStops() {
   const today = new Date().toISOString().slice(0,10);
@@ -410,9 +440,7 @@ function todayStops() {
 $('extractMapsBtn').onclick = () => {
   const list = todayStops();
   if (!list.length) { $('extractHint').textContent = 'No stops added today yet.'; return; }
-  const dest = encodeURIComponent(list[list.length-1].address + ', New Zealand');
-  const way = list.slice(0,-1).map(s => encodeURIComponent(s.address + ', New Zealand')).join('|');
-  const url = 'https://www.google.com/maps/dir/?api=1&destination=' + dest + (way ? '&waypoints=' + way : '') + '&travelmode=driving';
+  openStopsInMaps(list); return;
   $('extractHint').textContent = 'Opening ' + list.length + ' stop(s) as a Google Maps list…';
   window.open(url, '_blank');
 };
