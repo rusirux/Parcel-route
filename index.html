@@ -33,6 +33,11 @@
   .stop button { padding: 8px 10px; border-radius: 8px; border: 0; background: #24314a; color: #fff; }
   .copy-btn { flex: 0 0 auto; width: 40px; height: 40px; font-size: 18px; line-height: 1; }
   .copy-btn.copied { background: #1f7a3d; }
+  .note-row { margin-top:8px; background:#10151d; border:1px solid #2b3648; border-radius:8px; padding:8px; }
+  .note-row .note-head { display:flex; gap:8px; align-items:center; }
+  .note-row input { flex:1; min-width:0; padding:8px; border-radius:8px; border:1px solid #2b3648; background:#182130; color:#fff; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .chip { padding:6px 9px !important; border-radius:999px !important; background:#24314a; color:#fff; font-size:13px; }
   .done { opacity: .45; }
   .hint { color: #9fb0c3; font-size: 13px; }
   .row { display: flex; gap: 10px; margin-top: 6px; }
@@ -48,7 +53,7 @@
 <header>
   <h1>Parcel Route</h1>
   <div class="sub" id="summary">No parcels yet</div>
-  <div class="sub">Version 1 Jan 2027 — copy address icons</div>
+  <div class="sub">Version 1 Jan 2027 — parcel notes + copy icons</div>
 </header>
 <nav>
   <button data-tab="scan" class="active">Add</button>
@@ -214,6 +219,30 @@ function dayLabel(iso) {
   if (same(d, yest)) return 'Yesterday — ' + dateStr;
   return dateStr;
 }
+const NOTE_CHIPS = ['small Post Haste bag','blue small bag','black small bag','yellow label','fragile','small box','big box','white bag'];
+function noteRows(s) {
+  if (s.count < 3) return '';
+  s.notes = s.notes || [];
+  let html = '<div class="hint" style="margin-top:8px">Parcel notes — tap a label or type your own:</div>';
+  for (let i = 0; i < s.count; i++) {
+    const note = (s.notes[i] || '').replace(/"/g, '&quot;');
+    html += '<div class="note-row"><div class="note-head"><span>Parcel ' + (i+1) + '</span>' +
+      '<input value="' + note + '" placeholder="e.g. blue small bag" onchange="setNote(' + s.id + ',' + i + ',this.value)">' +
+      '<button class="copy-btn" title="Copy this note" aria-label="Copy this note" onclick="copyNote(' + s.id + ',' + i + ',this)">📋</button></div>' +
+      '<div class="chips">' + NOTE_CHIPS.map(c => '<button class="chip" onclick="setNoteChip(' + s.id + ',' + i + ',\'' + c + '\')">' + c + '</button>').join('') + '</div></div>';
+  }
+  return html;
+}
+window.setNote = (id, i, val) => { const s = stops.find(x => x.id === id); if (!s) return; s.notes = s.notes || []; s.notes[i] = val.trim(); save(); };
+window.setNoteChip = (id, i, val) => { const s = stops.find(x => x.id === id); if (!s) return; s.notes = s.notes || [];
+  s.notes[i] = s.notes[i] ? (s.notes[i].includes(val) ? s.notes[i] : s.notes[i] + ', ' + val) : val; save(); renderParcels(); };
+window.copyNote = async (id, i, btn) => { const s = stops.find(x => x.id === id); const note = s && s.notes && s.notes[i];
+  if (!note) { alert('Add a note first — tap a label like blue small bag.'); return; }
+  try { await navigator.clipboard.writeText(note); } catch (e) {
+    const ta = document.createElement('textarea'); ta.value = note; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch (e2) {} ta.remove(); }
+  if (btn) { const old = btn.textContent; btn.textContent = '✓'; btn.classList.add('copied');
+    setTimeout(() => { btn.textContent = old; btn.classList.remove('copied'); }, 1500); } };
 function renderParcels() {
   if (!stops.length) { $('parcelList').innerHTML = '<p class="hint">No parcels yet. Add one on the Add tab.</p>'; return; }
   const byDay = {};
@@ -235,6 +264,7 @@ function renderParcels() {
             (s.photos[0] ? '<img src="' + s.photos[0] + '">' : '') +
             '<div class="addr">' + s.address + (s.count>1?' ×'+s.count:'') +
             (s.addedAt ? '<div class="hint">Added ' + new Date(s.addedAt).toLocaleString('en-NZ',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}) + '</div>' : '') +
+            noteRows(s) +
             '</div>' +
             '<button class="copy-btn" title="Copy this address" aria-label="Copy this address" onclick="copyAddress(' + s.id + ', this)">📋</button>' +
             '<button onclick="toggleDone(' + s.id + ')">' + (s.done ? 'Undo' : 'Delivered') + '</button></div>'
