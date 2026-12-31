@@ -31,10 +31,12 @@
   .stop img { width: 52px; height: 52px; object-fit: cover; border-radius: 8px; }
   .stop .addr { flex: 1; }
   .stop button { padding: 8px 10px; border-radius: 8px; border: 0; background: #24314a; color: #fff; }
+  .copy-btn { flex: 0 0 auto; width: 40px; height: 40px; font-size: 18px; line-height: 1; }
+  .copy-btn.copied { background: #1f7a3d; }
   .done { opacity: .45; }
   .hint { color: #9fb0c3; font-size: 13px; }
   .row { display: flex; gap: 10px; margin-top: 6px; }
-  .row button { flex: 1; padding: 14px; border-radius: 10px; border: 1px solid #2b3648; background: #24314a; color: #fff; font-size: 15px; }
+  .row button, .row label.filebtn { flex: 1; text-align: center; margin: 0; cursor: pointer; padding: 14px; border-radius: 10px; border: 1px solid #2b3648; background: #24314a; color: #fff; font-size: 15px; }
   #previewWrap { display: none; margin-top: 12px; background: #0c1119; border: 1px solid #2b3648; border-radius: 12px; padding: 10px; text-align: center; }
   #preview { max-width: 100%; max-height: 320px; border-radius: 8px; }
   #deletePhotoBtn { background: #5a2432; }
@@ -46,7 +48,7 @@
 <header>
   <h1>Parcel Route</h1>
   <div class="sub" id="summary">No parcels yet</div>
-  <div class="sub">Version 17 Dec 2026 — address list to Google Maps</div>
+  <div class="sub">Version 1 Jan 2027 — copy address icons</div>
 </header>
 <nav>
   <button data-tab="scan" class="active">Add</button>
@@ -61,20 +63,22 @@
   <div class="roadbox" id="roadHint"></div>
   <label>Parcel photo (optional)</label>
   <div class="row">
-    <button id="scanBtn">⛶ Scan label</button>
-    <button id="chooseBtn">🖼 Choose photo</button>
+    <label class="filebtn" for="labelPhoto">⛶ Scan label</label>
+    <label class="filebtn" for="photo">🖼 Choose photo</label>
   </div>
   <input type="file" id="labelPhoto" accept="image/*" capture="environment" style="display:none">
   <input type="file" id="photo" accept="image/*" style="display:none">
-  <div class="hint">Scan label photos the parcel, reads the address, saves it automatically and opens the camera for the next parcel — no checking needed. Cancel the camera to stop.</div>
+  <div class="hint">Scan label photos the parcel, reads the address, saves it automatically — no checking needed. Then tap Scan next label for the next parcel.</div>
   <div id="previewWrap">
     <img id="preview" alt="Parcel photo">
     <div class="row">
-      <button id="retakeBtn">↻ Retake photo</button>
+      <label class="filebtn" for="labelPhoto">↻ Retake photo</label>
       <button id="deletePhotoBtn">🗑 Delete photo</button>
     </div>
   </div>
   <div class="statusbox" id="ocrStatus"></div>
+  <button class="btn secondary" id="retryReadBtn" style="display:none">↻ Retry read (same photo)</button>
+  <label class="btn" id="scanNextLabel" for="labelPhoto" style="display:none;text-align:center;cursor:pointer">⛶ Scan next label</label>
   <div class="hint" id="ocrRaw" style="white-space:pre-wrap"></div>
   <button class="btn" id="saveBtn">Save parcel</button>
   <button class="btn secondary" id="saveNextBtn">Save + scan next</button>
@@ -195,6 +199,11 @@ function renderSummary() {
   const roads = new Set(open.map(s => s.road)).size;
   $('summary').textContent = open.length + ' stop(s) · ' + roads + ' road(s) · ' + open.reduce((a,x)=>a+x.count,0) + ' parcel(s)' + (stops.some(x=>x.done) ? ' · ' + stops.filter(x=>x.done).reduce((a,x)=>a+x.count,0) + ' delivered' : '');
 }
+function localDayKey(iso) {
+  if (!iso) return 'earlier';
+  const d = new Date(iso);
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
 function dayLabel(iso) {
   if (!iso) return 'Saved earlier (no date)';
   const d = new Date(iso), now = new Date();
@@ -208,7 +217,7 @@ function dayLabel(iso) {
 function renderParcels() {
   if (!stops.length) { $('parcelList').innerHTML = '<p class="hint">No parcels yet. Add one on the Add tab.</p>'; return; }
   const byDay = {};
-  stops.forEach(s => { const k = s.addedAt ? s.addedAt.slice(0,10) : 'earlier'; (byDay[k] = byDay[k] || []).push(s); });
+  stops.forEach(s => { const k = localDayKey(s.addedAt); (byDay[k] = byDay[k] || []).push(s); });
   $('parcelList').innerHTML = Object.keys(byDay).sort().reverse().map(day => {
     const dayStops = byDay[day];
     const total = dayStops.reduce((a,s)=>a+s.count,0);
@@ -227,12 +236,23 @@ function renderParcels() {
             '<div class="addr">' + s.address + (s.count>1?' ×'+s.count:'') +
             (s.addedAt ? '<div class="hint">Added ' + new Date(s.addedAt).toLocaleString('en-NZ',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}) + '</div>' : '') +
             '</div>' +
+            '<button class="copy-btn" title="Copy this address" aria-label="Copy this address" onclick="copyAddress(' + s.id + ', this)">📋</button>' +
             '<button onclick="toggleDone(' + s.id + ')">' + (s.done ? 'Undo' : 'Delivered') + '</button></div>'
           ).join('');
       }).join('');
   }).join('');
 }
 window.toggleDone = id => { const s = stops.find(x => x.id === id); s.done = !s.done; save(); renderParcels(); renderSummary(); drawPins(); };
+window.copyAddress = async (id, btn) => {
+  const s = stops.find(x => x.id === id); if (!s) return;
+  try { await navigator.clipboard.writeText(s.address); }
+  catch (e) {
+    const ta = document.createElement('textarea'); ta.value = s.address; document.body.appendChild(ta);
+    ta.select(); try { document.execCommand('copy'); } catch (e2) {} ta.remove();
+  }
+  if (btn) { const old = btn.textContent; btn.textContent = '✓'; btn.classList.add('copied');
+    setTimeout(() => { btn.textContent = old; btn.classList.remove('copied'); }, 1500); }
+};
 
 // ---------- map ----------
 let map = null, pinLayer = null, youMarker = null;
@@ -288,7 +308,7 @@ $('buildBtn').onclick = () => {
   }
   $('routeList').innerHTML = ordered.map((s, i) =>
     '<div class="stop"><div class="pin-num">' + (i + 1) + '</div><div class="addr">' + s.address +
-    (s.count > 1 ? ' ×' + s.count : '') + '</div></div>').join('');
+    (s.count > 1 ? ' ×' + s.count : '') + '</div><button class="copy-btn" title="Copy this address" aria-label="Copy this address" onclick="copyAddress(' + s.id + ', this)">📋</button></div>').join('');
   const pts = ordered.map(s => s.lat + ',' + s.lng);
   const url = 'https://www.google.com/maps/dir/' + (myPos ? myPos.lat + ',' + myPos.lng + '/' : '') + pts.join('/');
   const link = $('mapsLink'); link.href = url; link.style.display = 'block';
@@ -307,10 +327,9 @@ function clearPhoto() {
   $('photo').value = ''; $('labelPhoto').value = '';
   $('preview').removeAttribute('src'); $('previewWrap').style.display = 'none';
 }
-$('chooseBtn').onclick = () => $('photo').click();
 $('photo').addEventListener('change', () => { if ($('photo').files[0]) showPhoto($('photo').files[0]); });
 $('deletePhotoBtn').onclick = () => { clearPhoto(); $('ocrStatus').style.display='block'; $('ocrStatus').textContent = 'Photo deleted. Scan or choose a new one.'; };
-$('retakeBtn').onclick = () => { clearPhoto(); $('labelPhoto').click(); };
+// Retake is a native label: cancelling the camera keeps the current photo.
 
 // ---------- fast label OCR (same as Muse version) ----------
 let ocrWorker = null;
@@ -371,9 +390,7 @@ function extractAddress(text) {
   return parts.join(', ').replace(/,\s*,/g, ', ');
 }
 
-$('scanBtn').onclick = () => $('labelPhoto').click();
-$('labelPhoto').addEventListener('change', async () => {
-  const file = $('labelPhoto').files[0];
+async function readLabel(file) {
   if (!file) return;
   showPhoto(file);
   const t0 = performance.now();
@@ -381,8 +398,8 @@ $('labelPhoto').addEventListener('change', async () => {
   try {
     await warmOcr();
     const img = await preprocess(file);
-    const { data } = ocrWorker ? await ocrWorker.recognize(img)
-                               : await Tesseract.recognize(img, 'eng');
+    const recognize = ocrWorker ? ocrWorker.recognize(img) : Tesseract.recognize(img, 'eng');
+    const { data } = await Promise.race([recognize, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 60000))]);
     const addr = extractAddress(data.text || '');
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     if (addr) {
@@ -391,17 +408,24 @@ $('labelPhoto').addEventListener('change', async () => {
       $('ocrStatus').textContent = 'Address read in ' + secs + 's — saving automatically…';
       await addParcel(false);
       $('ocrStatus').style.display='block';
-      $('ocrStatus').textContent = 'Saved: ' + addr + ' (' + secs + 's). Scan the next parcel.';
-      $('labelPhoto').click();
+      $('ocrStatus').textContent = 'Saved: ' + addr + ' (' + secs + 's). Tap Scan next label for the next parcel.';
+      $('retryReadBtn').style.display = 'none';
+      $('scanNextLabel').style.display = 'block';
     } else {
-      $('ocrStatus').textContent = 'Could not find an address in ' + secs + 's — try closer, straight-on, good light.';
+      $('ocrStatus').textContent = 'Could not find an address in ' + secs + 's — try closer, straight-on, good light, or Retry read.';
+      $('retryReadBtn').style.display = 'block';
     }
     $('ocrRaw').textContent = data.text ? 'What the label said:\n' + data.text.trim() : '';
   } catch (e) {
-    $('ocrStatus').textContent = 'Reading failed — check internet for first scan, then try again.';
+    $('ocrStatus').textContent = e && e.message === 'timeout'
+      ? 'Reading took too long — tap Retry read for the same photo.'
+      : 'Reading failed — check internet for first scan, then Retry read.';
+    $('retryReadBtn').style.display = 'block';
   }
-});
-$('saveNextBtn').onclick = async () => { await addParcel(false); $('scanBtn').click(); };
+}
+$('labelPhoto').addEventListener('change', () => { $('scanNextLabel').style.display = 'none'; readLabel($('labelPhoto').files[0]); });
+$('retryReadBtn').onclick = () => readLabel(currentPhotoFile);
+$('saveNextBtn').onclick = async () => { await addParcel(false); $('scanNextLabel').style.display = 'block'; $('ocrStatus').style.display='block'; $('ocrStatus').textContent = 'Saved. Tap Scan next label for the next parcel.'; };
 
 
 
@@ -431,18 +455,18 @@ function openStopsInMaps(list) {
   } else go('');
 }
 window.openRoadInMaps = (day, road) => {
-  const list = stops.filter(s => (s.addedAt ? s.addedAt.slice(0,10) : 'earlier') === day && s.road === road);
+  const list = stops.filter(s => localDayKey(s.addedAt) === day && s.road === road);
   openStopsInMaps(list);
 };
 window.openDayInMaps = day => {
-  const list = stops.filter(s => (s.addedAt ? s.addedAt.slice(0,10) : 'earlier') === day);
+  const list = stops.filter(s => localDayKey(s.addedAt) === day);
   openStopsInMaps(list);
 };
 
 // ---------- extract today's stops to Google Maps / list ----------
 function todayStops() {
-  const today = new Date().toISOString().slice(0,10);
-  return stops.filter(s => !s.done && (!s.addedAt || s.addedAt.slice(0,10) === today));
+  const today = localDayKey(new Date().toISOString());
+  return stops.filter(s => !s.done && (!s.addedAt || localDayKey(s.addedAt) === today));
 }
 $('extractMapsBtn').onclick = () => {
   const list = todayStops();
